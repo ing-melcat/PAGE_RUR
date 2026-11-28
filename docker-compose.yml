@@ -215,7 +215,9 @@ services:
       - PGDATABASE=${POSTGRES_DB}
       - RETAIN_DAYS=14
     volumes:
-      - /home/rur/backups/pg:/backups
+      # En producción definir PG_BACKUPS_DIR en .env apuntando a una carpeta
+      # fuera del repositorio (p. ej. /srv/backups/pg o /home/<usuario>/backups/pg).
+      - ${PG_BACKUPS_DIR:-./backups/pg}:/backups
     networks:
       - rur_db_net
     depends_on:

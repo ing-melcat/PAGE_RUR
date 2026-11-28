@@ -22,7 +22,7 @@ import { useLanguage } from '../lib/i18n';
 const VRConsole = lazy(() => import('./VRConsole').then((m) => ({ default: m.VRConsole })));
 
 const TOPIC = 'control';
-const SERVER_URL = import.meta.env.VITE_LIVEKIT_URL || "wss://your-project.livekit.cloud";
+const SERVER_URL = import.meta.env.VITE_LIVEKIT_URL || "";
 
 // Se dispara en cuanto se evalúa este módulo (ControllerApp ya está
 // lazy-loaded desde LoginApp, así que esto ocurre justo cuando el operador
@@ -1020,6 +1020,10 @@ export default function ControllerApp({ onBack, robot, controlMappings, mode = '
         dynacast: false,
       });
       const finalUrl = customUrl || SERVER_URL;
+      if (!finalUrl) {
+        setError('No hay URL de LiveKit configurada para este robot ni en VITE_LIVEKIT_URL.');
+        return;
+      }
 
       await roomInstance.connect(finalUrl, authToken, {
         autoSubscribe: true

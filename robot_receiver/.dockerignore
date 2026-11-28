@@ -1,0 +1,12 @@
+# Excluir secretos y archivos locales del contexto de Docker en robot_receiver.
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+*.pyo
+.git
+.DS_Store
+Thumbs.db
+*.log
+docker-compose*.yml

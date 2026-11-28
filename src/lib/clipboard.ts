@@ -1,7 +1,7 @@
 // Copiar al portapapeles sin dar por hecho que hay contexto seguro.
 //
 // `navigator.clipboard` solo existe en HTTPS, localhost o 127.0.0.1. El stack
-// de dev se navega por http://127.0.0.1:8080 -- Tailscale, sin TLS --, así
+// de dev se navega por http://<ip-privada>:8080 -- Tailscale, sin TLS --, así
 // que ahí la API sencillamente no está definida y un
 // `navigator.clipboard.writeText(...)` suelto revienta con TypeError antes de
 // llegar a la línea siguiente: el botón se queda sin hacer nada, sin copiar y

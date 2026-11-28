@@ -1315,7 +1315,7 @@ export default function App() {
                                             </div>
                                             <div className="input-group" style={{ gridColumn: "1 / -1" }}>
                                                 <label>{t("adminRobots.urlLivekit")}</label>
-                                                <input name="livekitUrl" defaultValue={editingRobot.livekitUrl} placeholder="wss://your-project.livekit.cloud" />
+                                                <input name="livekitUrl" defaultValue={editingRobot.livekitUrl} placeholder="wss://tu-proyecto.livekit.cloud" />
                                             </div>
                                             <div className="input-group">
                                                 <label>{t("adminRobots.livekitApiKey")}</label>
