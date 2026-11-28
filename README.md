@@ -69,8 +69,8 @@ npm run preview    # previsualizar un build de producción
 
 ## Documentación adicional
 
-- [`DEPLOY.md`](./DEPLOY.md) — despliegue paso a paso en producción.
-- [`docs/MIGRACION_SERVIDOR.md`](./docs/MIGRACION_SERVIDOR.md) — guía completa para migrar el sistema a otro servidor/PC.
+- [`docs/MIGRACION_SERVIDOR.md`](./docs/MIGRACION_SERVIDOR.md) — **guía completa desde cero en Ubuntu Server 24.04 LTS** (Docker, CrowdSec, restauración de Postgres/`uploads/`, despliegue y rotación de secretos).
+- [`DEPLOY.md`](./DEPLOY.md) — operación y despliegues cotidianos en producción.
 - [`db/README.md`](./db/README.md) — esquema y migraciones de Postgres.
 - [`docs/INTEGRACION_ROBOT.md`](./docs/INTEGRACION_ROBOT.md) y [`docs/TELEMETRIA_ROBOT.md`](./docs/TELEMETRIA_ROBOT.md) — contrato de control y telemetría con el robot.
 - [`docs/TAMANOS_IMAGENES.md`](./docs/TAMANOS_IMAGENES.md) — dimensiones recomendadas para portadas y perfiles.
