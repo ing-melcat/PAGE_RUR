@@ -123,7 +123,54 @@ CREATE TABLE IF NOT EXISTS robots (
     livekit_api_key TEXT,
     livekit_api_secret_encrypted TEXT,
     settings JSONB NOT NULL DEFAULT '{}'::jsonb,
-    is_public_event BOOLEAN NOT NULL DEFAULT false
+    is_public_event BOOLEAN NOT NULL DEFAULT false,
+    config_version INTEGER NOT NULL DEFAULT 1,
+    config_updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE OR REPLACE FUNCTION robots_bump_config_version() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    NEW.config_version := 1;
+    NEW.config_updated_at := now();
+    RETURN NEW;
+  END IF;
+
+  IF NEW.name IS DISTINCT FROM OLD.name
+     OR NEW.room IS DISTINCT FROM OLD.room
+     OR NEW.livekit_url IS DISTINCT FROM OLD.livekit_url
+     OR NEW.livekit_api_key IS DISTINCT FROM OLD.livekit_api_key
+     OR NEW.livekit_api_secret_encrypted IS DISTINCT FROM OLD.livekit_api_secret_encrypted
+     OR (COALESCE(NEW.settings, '{}'::jsonb) - 'mission') IS DISTINCT FROM (COALESCE(OLD.settings, '{}'::jsonb) - 'mission')
+  THEN
+    NEW.config_version := OLD.config_version + 1;
+    NEW.config_updated_at := now();
+  ELSE
+    NEW.config_version := OLD.config_version;
+    NEW.config_updated_at := OLD.config_updated_at;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_robots_config_version ON robots;
+CREATE TRIGGER trg_robots_config_version
+  BEFORE INSERT OR UPDATE ON robots
+  FOR EACH ROW EXECUTE FUNCTION robots_bump_config_version();
+
+-- Llaves de dispositivo para sincronización con la app de escritorio (Centro de
+-- Control). Solo se guarda el SHA-256 de la llave.
+CREATE TABLE IF NOT EXISTS control_center_devices (
+    id SERIAL PRIMARY KEY,
+    nombre VARCHAR(120) NOT NULL,
+    key_hash CHAR(64) NOT NULL UNIQUE,
+    key_prefix VARCHAR(16) NOT NULL,
+    creado_por VARCHAR(100) NOT NULL,
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+    revocado BOOLEAN NOT NULL DEFAULT false,
+    revocado_en TIMESTAMPTZ,
+    last_seen TIMESTAMPTZ,
+    last_ip VARCHAR(64)
 );
 
 CREATE TABLE IF NOT EXISTS logs (

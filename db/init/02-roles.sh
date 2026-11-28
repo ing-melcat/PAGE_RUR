@@ -72,4 +72,8 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-E
     -- stack no necesita poder leerlos de vuelta.
     GRANT INSERT ON contact_messages TO svc_content_role;
     GRANT USAGE, SELECT ON SEQUENCE contact_messages_id_seq TO svc_content_role;
+
+    -- svc-robots es el único servicio que atiende al Centro de Control.
+    GRANT SELECT, INSERT, UPDATE ON control_center_devices TO svc_robots_role;
+    GRANT USAGE, SELECT ON SEQUENCE control_center_devices_id_seq TO svc_robots_role;
 EOSQL
