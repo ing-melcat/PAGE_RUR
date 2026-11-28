@@ -1,125 +1,79 @@
-# Despliegue a producción — guía paso a paso
+# Despliegue a producción — guía de operación
 
-Este documento es el runbook para pasar del monolito actual (`rur-web` +
-archivos JSON) a la arquitectura de 3 servicios + Postgres descrita en
-`docker-compose.yml`. Sigue las fases en orden; cada una es reversible sin
-tumbar el sitio completo. **Nada de esto se ejecuta solo — cada fase se
-aplica a mano, revisando el resultado antes de pasar a la siguiente.**
+Este documento describe los pasos estándar para configurar secretos, desplegar el
+frontend estático, levantar o actualizar los microservicios en Postgres y
+operar respaldos/réplicas según [`docker-compose.yml`](./docker-compose.yml).
+
+> Si vas a trasladar todo el sistema a una PC o servidor nuevo, sigue
+> [`docs/MIGRACION_SERVIDOR.md`](./docs/MIGRACION_SERVIDOR.md).
 
 ## 0. Generar secretos reales
 
-Copiar `.env.example` a `.env` y llenar cada valor con:
+Copiar `.env.example` a `.env` (`chmod 600 .env`) y llenar cada valor con:
 
 ```bash
 openssl rand -base64 32
 ```
 
-No reutilizar el `JWT_SECRET` actual solo si quieres invalidar sesiones
-existentes; si lo dejas igual, las sesiones activas del sistema viejo
-siguen siendo válidas contra el nuevo `svc-identity` (mismo algoritmo/HS256).
-
-`CROWDSEC_BOUNCER_API_KEY` **no se genera con openssl** — es una clave que
-CrowdSec emite. En el host, con el contenedor `crowdsec` ya corriendo:
+Variables generadas por CrowdSec (con el contenedor `crowdsec` corriendo en el host):
 
 ```bash
-docker exec crowdsec cscli bouncers add caddy-bouncer
+docker exec crowdsec cscli bouncers add caddy-bouncer        # -> CROWDSEC_BOUNCER_API_KEY
+docker exec crowdsec cscli bouncers add rur-metrics-reader   # -> CROWDSEC_API_KEY
 ```
 
-Copiar la clave que imprime a `CROWDSEC_BOUNCER_API_KEY` en `.env`.
+Define también `PG_BACKUPS_DIR` en `.env` apuntando a una carpeta fuera del
+repositorio (p. ej. `/srv/backups/pg`).
 
-`CROWDSEC_API_KEY` (la que usa `svc-robots` para leer métricas) se genera
-igual pero como *machine* / API client, no como bouncer:
-
-```bash
-docker exec crowdsec cscli bouncers add rur-metrics-reader
-```
-
-## 1. Frontend estático (bajo riesgo)
+## 1. Desplegar el frontend estático
 
 ```bash
 ./scripts/deploy-frontend.sh
-docker compose up -d caddy
 ```
 
-Esto reconstruye Caddy con el bouncer de CrowdSec y empieza a servir
-`dist-releases/current` directo. `/api/*` sigue yendo al monolito
-(`rur-web`) sin cambios todavía porque el Caddyfile ya apunta a los 3
-servicios nuevos — **por eso el paso 2 debe ir justo después**, no se puede
-dejar el sitio a medias con el Caddyfile nuevo pero sin los servicios
-backend arriba.
+Construye la SPA dentro de `Dockerfile.frontend`, copia el bundle a
+`dist-releases/<timestamp>/` y actualiza `dist-releases/current` con un swap
+atómico sin reiniciar Caddy (conserva las últimas 5 releases para rollback
+inmediato con `ln -sfn <release-anterior> dist-releases/current`).
 
-## 2. Postgres + migración (sin cortar tráfico aún)
+## 2. Base de datos (Postgres)
 
 ```bash
 docker compose up -d db
-docker compose run --rm \
-  -e ROBOTS_SECRET_KEY="$ROBOTS_SECRET_KEY" \
-  --entrypoint node svc-robots ../../scripts/migrate-json-to-pg.mjs
 ```
 
-(O ejecutar `scripts/migrate-json-to-pg.mjs` desde cualquier contenedor
-conectado a `rur_db_net` con las variables `PG*` apuntando a `db`.)
+En una instalación limpia, Postgres ejecuta automáticamente `db/init/01-schema.sql`,
+`db/init/02-contact.sql` y `db/init/02-roles.sh`. Para aplicar una migración
+incremental sobre una base existente, ver [`db/README.md`](./db/README.md).
 
-Verificar conteos de filas contra los JSON antes de continuar (el script ya
-imprime ambos).
-
-## 3. Levantar los 3 servicios y cortar tráfico
+## 3. Levantar o reconstruir los servicios
 
 ```bash
-docker compose up -d svc-identity svc-content svc-robots
+docker compose up -d --build caddy svc-identity svc-content svc-robots libretranslate
 ```
 
-En este punto Caddy (ya reconstruido en el paso 1) empieza a enrutar
-`/api/*` a los 3 servicios nuevos en vez del monolito. Probar de inmediato:
+Comprobar estado y respuesta básica:
 
 ```bash
+docker compose ps
 curl -s https://rur.unipolidgo.edu.mx/api/posts | head -c 200
 ```
 
-Si algo falla: revertir el `Caddyfile` a `reverse_proxy rur-web:80` para
-todo `/api/*` y `docker compose up -d caddy` — el monolito sigue corriendo
-y con sus JSON intactos, no se tocaron.
+## 4. Réplicas + failover (opcional, aditivo)
 
-## 4. Confirmar estabilidad (varios días)
+Ver [`docker-compose.replicas.example.yml`](./docker-compose.replicas.example.yml)
+para ejecutar segundas réplicas de `svc-identity`, `svc-content` y `svc-robots`
+detrás de Caddy.
 
-Login real, panel de administración, CRUD de posts/usuarios/robots, y el
-flujo de LiveKit (operador y espectador público) probados por un usuario
-real. Revisar `docker compose logs` de los 3 servicios.
-
-## 5. Decomisionar el monolito
-
-```bash
-docker compose stop rur-web
-docker compose rm rur-web
-```
-
-Quitar el servicio `rur-web` de `docker-compose.yml` y el bloque
-`# ETAPA 2` del `Dockerfile` raíz si ya no se usa para nada más.
-
-## 6. Réplicas + failover (opcional, aditivo)
-
-Ver `docker-compose.replicas.example.yml`. Solo después de que el paso 4
-lleve varios días estable.
-
-## 7. Backups
+## 5. Backups diarios
 
 ```bash
 docker compose up -d db-backup
 ```
 
-Confirmar que aparecen archivos en `/home/rur/backups/pg/` al día
-siguiente. Restaurar un dump:
+Confirmar que aparecen archivos `.dump` en la ruta configurada en
+`PG_BACKUPS_DIR`. Restaurar un dump:
 
 ```bash
-docker exec -i page_rur_db pg_restore -U postgres -d rur --clean --if-exists < backup.dump
+docker exec -i page_rur_db pg_restore -U postgres -d rur --clean --if-exists --no-owner --no-privileges < rur_backup.dump
 ```
-
-## Rollback de emergencia (en cualquier punto tras el paso 1)
-
-```bash
-git checkout HEAD~N -- Caddyfile   # o restaurar el Caddyfile anterior a mano
-docker compose up -d caddy
-```
-
-Mientras `rur-web` no se haya decomisionado (paso 5), esto regresa el sitio
-al estado monolítico anterior en el tiempo que tarda Caddy en reiniciar.

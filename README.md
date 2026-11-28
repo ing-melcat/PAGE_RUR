@@ -9,60 +9,68 @@ cualquier parte del código.
 
 ## Qué hace
 
-- **Sitio público / CMS**: publicaciones, archivo, páginas informativas del
-  laboratorio.
-- **Panel de administración**: gestión de usuarios, publicaciones y unidades
-  robóticas, con roles (`admin`, `operador`, `redactor`).
+- **Sitio público / CMS**: publicaciones, archivo, perfiles públicos de
+  miembros, formulario de contacto y traducción automática ES/EN.
+- **Panel de administración**: gestión de usuarios (con 2FA passwordless TOTP),
+  roles/permisos, medallas, publicaciones, dispositivos del Centro de Control y
+  unidades robóticas.
 - **Consola del operador**: teleoperación de los robots vía WebRTC (LiveKit) —
-  joystick, mando o teclado, video en vivo, telemetría.
-- **Modo espectador**: `/espectador/:robotId`, transmisión pública de solo
-  lectura para robots marcados como evento público, sin necesidad de cuenta.
+  joystick, modo tanque, mando o teclado, video en vivo y telemetría.
+- **Modo espectador y OBS**: `/espectador/:robotId` (transmisión pública de
+  solo lectura), `/recorder/:robotId` y `/overlay/:robotId`.
 
-## Arquitectura
+## Estructura del proyecto
 
-El backend está migrando de un monolito (`api/server.js`, aún presente solo
-como red de seguridad para rollback, sin tráfico real) a tres microservicios
-independientes, cada uno con su propio rol de base de datos de mínimo
-privilegio:
-
-| Servicio | Responsabilidad |
-|---|---|
-| `services/identity/` | Login, sesión, CSRF, usuarios, perfil |
-| `services/content/` | CMS público: publicaciones y subida de archivos |
-| `services/robots/` | CRUD de robots, tokens de LiveKit, logs, métricas |
-| `services/shared/` | Código compartido: auth, CSRF, pool de Postgres, cifrado |
-
-Postgres guarda el estado; Caddy enruta `/api/*` a los tres servicios y sirve
-el resto como SPA estática. El detalle completo de la migración y el orden de
-despliegue está en [`DEPLOY.md`](./DEPLOY.md); el esquema y las migraciones de
-base de datos, en [`db/README.md`](./db/README.md).
+```text
+.
+├── src/                  # Frontend SPA (React + TypeScript + Three.js + LiveKit)
+├── public/               # Activos estáticos servidos tal cual (favicons, modelos base)
+├── services/
+│   ├── identity/         # Login, sesión, 2FA, CSRF, usuarios, roles, medallas, perfil
+│   ├── content/          # CMS público, uploads (sharp) y caché de traducción
+│   ├── robots/           # CRUD de robots, tokens LiveKit, logs, CrowdSec, Centro de Control
+│   └── shared/           # Código compartido: auth, CSRF, pool Postgres, cifrado, permisos
+├── db/
+│   ├── init/             # Schema inicial y roles Postgres de mínimo privilegio
+│   ├── migrations/       # Migraciones SQL idempotentes sobre bases existentes
+│   └── backup/           # Contenedor de respaldo diario con pg_dump
+├── robot_receiver/       # Receptor Python (LiveKit -> robot) y banco de pruebas Docker
+├── scripts/              # Deploy atómico de frontend, optimización de uploads y migración
+├── docs/                 # Guías técnicas y runbook de migración de servidor
+├── Caddyfile             # Reverse proxy TLS + bouncer CrowdSec + caché de SPA/assets
+└── docker-compose.yml    # Orquestación de producción
+```
 
 ## Desarrollo local
 
 ```bash
 npm install
-npm run dev        # servidor de Vite (solo frontend)
+npm run dev        # servidor de Vite (frontend)
 ```
 
-Para correr el backend real (los 3 servicios + Postgres), no el monolito
-legado:
+Para levantar el backend completo (Postgres + los 3 microservicios):
 
 ```bash
+cp .env.example .env   # rellenar valores reales antes del primer arranque
 docker compose up -d db svc-identity svc-content svc-robots
 ```
 
-`npm start` levanta únicamente el monolito legado (`api/server.js`) — no es
-el camino recomendado, ver [`DEPLOY.md`](./DEPLOY.md).
+Cada servicio bajo `services/*/` tiene su propio `package.json` y `package-lock.json`;
+instala dependencias dentro de cada carpeta, no en la raíz.
 
-Cada servicio bajo `services/*/` tiene su propio `package.json`; instala
-dependencias dentro de cada carpeta, no en la raíz.
-
-## Otros comandos
+## Comandos útiles
 
 ```bash
-npm run build     # build de producción -> dist/
-npm run lint      # oxlint
-npm run preview   # previsualizar un build de producción
+npm run build      # build de producción -> dist/
+npm run lint       # oxlint
+npm run typecheck  # tsc --noEmit -p tsconfig.app.json
+npm run preview    # previsualizar un build de producción
 ```
 
-No hay test runner configurado todavía.
+## Documentación adicional
+
+- [`DEPLOY.md`](./DEPLOY.md) — despliegue paso a paso en producción.
+- [`docs/MIGRACION_SERVIDOR.md`](./docs/MIGRACION_SERVIDOR.md) — guía completa para migrar el sistema a otro servidor/PC.
+- [`db/README.md`](./db/README.md) — esquema y migraciones de Postgres.
+- [`docs/INTEGRACION_ROBOT.md`](./docs/INTEGRACION_ROBOT.md) y [`docs/TELEMETRIA_ROBOT.md`](./docs/TELEMETRIA_ROBOT.md) — contrato de control y telemetría con el robot.
+- [`docs/TAMANOS_IMAGENES.md`](./docs/TAMANOS_IMAGENES.md) — dimensiones recomendadas para portadas y perfiles.
